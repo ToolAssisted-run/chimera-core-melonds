@@ -77,8 +77,15 @@ int g_turn;                       // quarter turns clockwise
 int g_canvasW, g_canvasH;         // the picture before it is turned
 int g_placeX[2], g_placeY[2];     // where each screen goes in it (-1: not shown)
 int g_width, g_height;            // the picture handed out
-std::vector<uint32_t> g_canvas, g_picture;
-bool g_render = true;
+// The two pictures and the drawing switch are in no savestate
+// (alloc_invisible, ECL_INVISIBLE). Chimera's Turbo seek runs frames without
+// drawing them and stores states on the way; a state must be the same bytes
+// whether its frames were drawn or not. Both pictures are only output:
+// take_picture writes every screen shown into them on each frame drawn, and
+// nothing reads them back (the gap between the screens keeps the black it is
+// given here). The sizes are the layout's, set once, and stay in the state.
+uint32_t *g_canvas, *g_picture;
+ECL_INVISIBLE bool g_render = true;
 
 // ---- the sound -----------------------------------------------------------------
 // The DS mixes one stereo pair every 512 cycles of its second processor:
@@ -219,15 +226,19 @@ void lay_out_screens()
 		g_placeX[second] = 0; g_placeY[second] = kScreenH + g_gap;
 		break;
 	}
-	g_canvas.assign(size_t(g_canvasW) * g_canvasH, 0xFF000000);
 	g_width = (g_turn & 1) ? g_canvasH : g_canvasW;
 	g_height = (g_turn & 1) ? g_canvasW : g_canvasH;
-	g_picture.assign(size_t(g_width) * g_height, 0xFF000000);
+	size_t const pixels = size_t(g_canvasW) * g_canvasH;
+	g_canvas = static_cast<uint32_t *>(alloc_invisible(pixels * 4));
+	g_picture = static_cast<uint32_t *>(alloc_invisible(pixels * 4));
+	if (g_canvas) std::fill_n(g_canvas, pixels, 0xFF000000u);
+	if (g_picture) std::fill_n(g_picture, pixels, 0xFF000000u);
 }
 
 void take_picture()
 {
 	// the machine draws into one of two pairs of buffers and shows the other
+	if (!g_canvas || !g_picture) return;
 	int const front = g_nds->GPU.FrontBuffer;
 	for (int screen = 0; screen < 2; screen++)
 	{
@@ -238,7 +249,7 @@ void take_picture()
 	}
 	if (g_turn == 0)
 	{
-		memcpy(g_picture.data(), g_canvas.data(), g_canvas.size() * 4);
+		memcpy(g_picture, g_canvas, size_t(g_canvasW) * g_canvasH * 4);
 		return;
 	}
 	for (int y = 0; y < g_canvasH; y++)
@@ -570,7 +581,7 @@ ECL_EXPORT void FrameAdvance(uint64_t)
 ECL_EXPORT int InputWasRead(void) { return g_inputRead ? 1 : 0; }
 ECL_EXPORT void SetRenderingEnabled(int on) { g_render = on != 0; }
 
-ECL_EXPORT uint32_t *GetVideoBgra(void) { return g_picture.data(); }
+ECL_EXPORT uint32_t *GetVideoBgra(void) { return g_picture; }
 ECL_EXPORT int GetVideoWidth(void) { return g_width; }
 ECL_EXPORT int GetVideoHeight(void) { return g_height; }
 // the DS's pixels are square: the picture's shape is its size

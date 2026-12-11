@@ -429,6 +429,13 @@ if [ -n "$chimera_root" ] && [ -x "$engine" ] && [ -f "$pkg" ]; then
 	box ds-same ds --frames 300 --report 300 --press 7:60:60 --press 0:130:20 --press 4:160:300 --dump-domain "Main RAM" "$work/ds-same.ram"
 	check "engine:nds" "a project of the program plays a 300-frame movie in Chimera's engine and leaves the Main RAM the sandbox runner leaves with the same presses, which is not the idle movie's" \
 		sh -c "grep -q '^frames=300' '$work/ds.engine' && cmp -s '$work/ds-engine.ram' '$work/ds-same.ram' && ! cmp -s '$work/ds-engine.ram' '$work/ds-idle-engine.ram'"
+	# Chimera's Turbo seek runs frames without drawing them and stores states on
+	# the way: each must be the same bytes as a state stored after the same
+	# frames drawn (the pictures and the drawing switch are in no state)
+	"$engine" --project "$work/ds.chimeraProject" "$pkg" --files "$work/prog" --check-turbo-states 100,200,300 > "$work/ds.turbo" 2>&1
+	turbo_rc=$?; turbo_same="$(grep -c ': the same' "$work/ds.turbo")"
+	check "engine:turbo-states" "states stored at frames 100, 200 and 300 of the program's project, whose lower screen changes every frame, are the same bytes drawn or not, as a Turbo seek runs them: $turbo_same of 3 the same$(sed -n 's/^turbo-states   [^:]*: /; differs: /p' "$work/ds.turbo" | sort -u | head -3 | tr -d '\n')" \
+		[ "$turbo_rc" = 0 -a "$turbo_same" = 3 ]
 	if [ -n "$nds" ]; then
 		python3 "$mk" "$pkg" "$work/gm.chimeraProject" 1200 "panel=$work/ds.out" "press=A:699:5" "press=A:899:5" "press=Start:999:5" -- "cart=$nds" > "$work/gm.project.log" 2>&1
 		"$engine" --project "$work/gm.chimeraProject" "$pkg" --files "$game" --dump "Main RAM=$work/gm-engine.ram" > "$work/gm.engine" 2>&1
@@ -462,7 +469,7 @@ if [ -n "$chimera_root" ] && [ -x "$engine" ] && [ -f "$pkg" ]; then
 		report "engine:dsi" SKIP "no DSi game with a DSi's files"
 	fi
 else
-	for t in nds game bios dsi; do
+	for t in nds turbo-states game bios dsi; do
 		report "engine:$t" SKIP "set CHIMERA_ROOT to a Chimera checkout with build/meson-linux/chimera-run and this core's package (waterbox/build-package.sh -r <it>)"
 	done
 fi

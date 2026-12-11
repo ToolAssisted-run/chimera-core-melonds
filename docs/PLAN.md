@@ -301,3 +301,31 @@ dsi:menu sample too coarsely; it reports every 10 frames now.
 - **The 3D renderer's own settings** (melonDS's software renderer has
   none that change a game; its OpenGL renderers are not built).
 - **Chimera's window on Windows.**
+
+## 2026-12-11: a state is the same whether its frames were drawn or not (Chimera's turbo states check)
+
+Chimera's Turbo seek runs frames without drawing them
+(`SetRenderingEnabled(0)`) and stores states on the way. TAStudio's state
+history check compares those states, byte for byte, with states stored on
+the same frames played normally, and reported them as bad. Chimera's check
+for this (`chimera-run --check-turbo-states`) named the drawing switch
+(`g_render`) and one stretch of heap: the two pictures the core makes from
+melonDS's screens (`g_canvas`, the screens laid out, and `g_picture`, that
+turned), which were written only on frames drawn. melonDS itself is never
+told about the switch, so nothing of the machine depended on it.
+
+Both pictures are only output: every frame drawn writes each screen shown
+into them again, and nothing reads them back. They are now memory no state
+holds (`alloc_invisible`), as is the switch (`ECL_INVISIBLE`). The gap
+between the screens keeps the black it is given when the layout is made.
+The picture's size stays in the state: it is the layout's, set once, and
+the pen's place on the lower screen is worked out from it.
+
+The owner decided that every core's test script runs Chimera's check
+(user-decided, 2026-12-10). `engine:turbo-states` runs it on the test
+program's project, whose lower screen changes every frame, at frames 100,
+200 and 300. Before the change, on the published package
+(nightly), it differed at all three; after it, the same (about 5 s for the
+check's four runs). With `g_picture` put back in ordinary memory, broken
+on purpose, it failed and named 397,312 bytes of heap. A state at frame 299
+with every frame drawn: 5,034,054 bytes before, 4,239,436 after.
